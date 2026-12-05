@@ -1,5 +1,7 @@
 # ConfigWard
 
+![ConfigWard emblem](docs/logo.svg)
+
 **Build smarter. Configure safer.**
 
 [![Tests](https://github.com/rossell93d-star/configward/actions/workflows/tests.yml/badge.svg)](https://github.com/rossell93d-star/configward/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
@@ -8,19 +10,19 @@ ConfigWard is an experimental, local-first configuration linter for AI coding ag
 
 ## Interactive demo
 
-The browser playground is available in [`docs/`](docs/). To run it locally, use `python -m http.server 8000 --directory docs` and visit `http://localhost:8000`. It checks a subset of strict MCP JSON rules without sending input to a server. Use synthetic examples, never real credentials. The public GitHub Pages deployment is pending activation.
+The browser playground is available in [`docs/`](docs/). To run it locally, use `python -m http.server 8000 --directory docs` and visit `http://localhost:8000`. It checks a subset of strict MCP JSON rules without sending input to a server. Use synthetic examples, never real credentials. [Try the public browser playground](https://rossell93d-star.github.io/configward/).
 
 ## Install
 
 Requires Python 3.11 or newer. Install from GitHub (Git is required):
 
 ~~~sh
-python -m pip install git+https://github.com/rossell93d-star/configward.git
+python -m pip install git+https://github.com/rossell93d-star/configward.git@v0.2.0
 configward --version
 configward .
 ~~~
 
-Or clone the repository and install locally with `python -m pip install .`. PyPI publication is not yet available. No installation is needed to run `python configward.py .` from a checkout.
+Or clone the repository and install locally with `python -m pip install .`. PyPI publication is pending maintainer authorization; see [the publishing guide](PUBLISHING.md). No installation is needed to run `python configward.py .` from a checkout.
 
 ## Quick start
 
