@@ -1,0 +1,119 @@
+"""ConfigWard: local, read-only checks for AI agent configuration files."""
+import argparse
+import json
+import os
+import re
+import tomllib
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+__version__ = "0.1.0"
+MARKDOWN = {"AGENTS.md", "CLAUDE.md", "GEMINI.md", "SKILL.md"}
+JSON_CONFIG = {".mcp.json", "mcp.json", "mcp_config.json", "claude_desktop_config.json"}
+SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", "build", "dist"}
+LIMIT = 1_000_000
+SECRET = re.compile(r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|\b(?:ghp_|github_pat_|sk-ant-|sk-proj-)[A-Za-z0-9_-]{20,}")
+
+
+@dataclass(frozen=True)
+class Finding:
+    path: str
+    code: str
+    severity: str
+    message: str
+    line: int = 0
+
+
+def audit(root):
+    root = Path(root).resolve()
+    if not root.is_dir():
+        raise ValueError("Expected an existing directory")
+    checked = 0
+    findings = []
+    for folder, dirs, names in os.walk(root, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP and not (Path(folder) / d).is_symlink())
+        for name in sorted(names):
+            path = Path(folder) / name
+            is_toml = name == "config.toml" and path.parent.name == ".codex"
+            if name not in MARKDOWN | JSON_CONFIG and not is_toml:
+                continue
+            if path.is_symlink() or not path.is_file():
+                continue
+            checked += 1
+            rel = path.relative_to(root).as_posix()
+
+            def add(code, message, line=0, severity="error"):
+                findings.append(Finding(rel, code, severity, message, line))
+
+            try:
+                with path.open("rb") as handle:
+                    data = handle.read(LIMIT + 1)
+                if len(data) > LIMIT:
+                    add("SIZE", "File exceeds inspection limit.", severity="warning")
+                    continue
+                content = data.decode("utf-8-sig")
+            except (OSError, UnicodeError):
+                add("READ", "Could not read UTF-8 file.")
+                continue
+            if not content.strip():
+                add("EMPTY", "Configuration is empty.")
+                continue
+            for i, line in enumerate(content.splitlines(), 1):
+                if SECRET.search(line):
+                    add("SECRET", "Possible embedded credential; review and rotate if real.", i)
+            if name == "SKILL.md":
+                lines = content.splitlines()
+                end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+                if lines[0].strip() != "---" or end is None:
+                    add("SKILL_HEADER", "Expected delimited front matter.")
+                else:
+                    header = "\n".join(lines[1:end])
+                    for field in ("name", "description"):
+                        if not re.search(r"^" + field + r":[ \t]*\S", header, re.M):
+                            add("SKILL_FIELD", "Expected nonempty " + field + " field.")
+            if name in JSON_CONFIG or is_toml:
+                try:
+                    config = tomllib.loads(content) if is_toml else json.loads(content)
+                except ValueError:
+                    add("SYNTAX", "Invalid JSON or TOML configuration.")
+                    continue
+                if not isinstance(config, dict):
+                    add("OBJECT", "Expected a configuration object.")
+                    continue
+                servers = config.get("mcp_servers") if is_toml else config.get("mcpServers", config.get("servers"))
+                if servers is None and is_toml:
+                    continue
+                if not isinstance(servers, dict):
+                    add("SERVERS", "No supported MCP server mapping found.", severity="warning")
+                    continue
+                for server in servers.values():
+                    if not isinstance(server, dict):
+                        add("ENTRY", "MCP server entry must be an object.")
+                        continue
+                    if not any(isinstance(server.get(key), str) and server[key].strip() for key in ("command", "url", "httpUrl")):
+                        add("TRANSPORT", "No recognized command or URL; check client format.", severity="warning")
+    return checked, findings
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("path", nargs="?", default=".")
+    parser.add_argument("--json", action="store_true", help="Machine-readable findings")
+    parser.add_argument("--strict", action="store_true", help="Fail on warnings too")
+    parser.add_argument("--version", action="version", version=__version__)
+    args = parser.parse_args(argv)
+    try:
+        checked, findings = audit(args.path)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.json:
+        print(json.dumps({"version": __version__, "files_checked": checked, "findings": [asdict(f) for f in findings]}, indent=2))
+    else:
+        for f in findings:
+            print(f"{f.severity.upper()} {f.code} {f.path}:{f.line}: {f.message}")
+        print(f"{checked} file(s) checked; {len(findings)} finding(s).")
+    return int(any(f.severity == "error" or args.strict for f in findings))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
