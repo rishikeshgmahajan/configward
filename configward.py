@@ -7,9 +7,9 @@ import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 MARKDOWN = {"AGENTS.md", "CLAUDE.md", "GEMINI.md", "SKILL.md"}
-JSON_CONFIG = {".mcp.json", "mcp.json", "mcp_config.json", "claude_desktop_config.json"}
+JSON_CONFIG = {".mcp.json", "mcp.json", "mcp_config.json", "mcp-config.json", "claude_desktop_config.json"}
 SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", "build", "dist"}
 LIMIT = 1_000_000
 SECRET = re.compile(r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|\b(?:ghp_|github_pat_|sk-ant-|sk-proj-)[A-Za-z0-9_-]{20,}")
@@ -35,7 +35,8 @@ def audit(root):
         for name in sorted(names):
             path = Path(folder) / name
             is_toml = name == "config.toml" and path.parent.name == ".codex"
-            if name not in MARKDOWN | JSON_CONFIG and not is_toml:
+            is_gemini = name == "settings.json" and path.parent.name == ".gemini"
+            if name not in MARKDOWN | JSON_CONFIG and not (is_toml or is_gemini):
                 continue
             if path.is_symlink() or not path.is_file():
                 continue
@@ -71,7 +72,7 @@ def audit(root):
                     for field in ("name", "description"):
                         if not re.search(r"^" + field + r":[ \t]*\S", header, re.M):
                             add("SKILL_FIELD", "Expected nonempty " + field + " field.")
-            if name in JSON_CONFIG or is_toml:
+            if name in JSON_CONFIG or is_toml or is_gemini:
                 try:
                     config = tomllib.loads(content) if is_toml else json.loads(content)
                 except ValueError:
@@ -81,7 +82,7 @@ def audit(root):
                     add("OBJECT", "Expected a configuration object.")
                     continue
                 servers = config.get("mcp_servers") if is_toml else config.get("mcpServers", config.get("servers"))
-                if servers is None and is_toml:
+                if servers is None and (is_toml or is_gemini):
                     continue
                 if not isinstance(servers, dict):
                     add("SERVERS", "No supported MCP server mapping found.", severity="warning")
@@ -92,13 +93,38 @@ def audit(root):
                         continue
                     if not any(isinstance(server.get(key), str) and server[key].strip() for key in ("command", "url", "httpUrl")):
                         add("TRANSPORT", "No recognized command or URL; check client format.", severity="warning")
+                    if "args" in server and (not isinstance(server["args"], list) or not all(isinstance(arg, str) for arg in server["args"])):
+                        add("ARGS", "MCP args must be an array of strings.")
+                    for field in ("env", "headers", "http_headers"):
+                        if field in server and not isinstance(server[field], dict):
+                            add("MAPPING", "MCP " + field + " must be an object.")
+                    if sum(isinstance(server.get(key), str) and bool(server[key].strip()) for key in ("command", "url", "httpUrl")) > 1:
+                        add("MULTI_TRANSPORT", "Multiple transports defined; check client precedence.", severity="warning")
     return checked, findings
+
+
+def to_sarif(findings):
+    from urllib.parse import quote
+    results = []
+    for finding in findings:
+        location = {"artifactLocation": {"uri": quote(finding.path, safe="/"), "uriBaseId": "%SRCROOT%"}}
+        if finding.line > 0:
+            location["region"] = {"startLine": finding.line}
+        results.append({"ruleId": finding.code, "level": finding.severity,
+                        "message": {"text": finding.message},
+                        "locations": [{"physicalLocation": location}]})
+    rules = [{"id": code} for code in sorted({f.code for f in findings})]
+    return {"$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0",
+            "runs": [{"tool": {"driver": {"name": "ConfigWard", "version": __version__, "rules": rules}},
+                      "results": results}]}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", nargs="?", default=".")
-    parser.add_argument("--json", action="store_true", help="Machine-readable findings")
+    formats = parser.add_mutually_exclusive_group()
+    formats.add_argument("--json", action="store_true", help="Machine-readable findings")
+    formats.add_argument("--sarif", action="store_true", help="SARIF 2.1.0 report")
     parser.add_argument("--strict", action="store_true", help="Fail on warnings too")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
@@ -106,7 +132,9 @@ def main(argv=None):
         checked, findings = audit(args.path)
     except ValueError as exc:
         parser.error(str(exc))
-    if args.json:
+    if args.sarif:
+        print(json.dumps(to_sarif(findings), indent=2))
+    elif args.json:
         print(json.dumps({"version": __version__, "files_checked": checked, "findings": [asdict(f) for f in findings]}, indent=2))
     else:
         for f in findings:
