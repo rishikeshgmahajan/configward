@@ -6,6 +6,10 @@
 
 ConfigWard is an experimental, local-first configuration linter for AI coding agents. Inspect agent instructions, skill headers and selected MCP configurations before sharing or committing them. No API keys, runtime dependencies or network calls.
 
+## Interactive demo
+
+The browser playground is available in [`docs/`](docs/). To run it locally, use `python -m http.server 8000 --directory docs` and visit `http://localhost:8000`. It checks a subset of strict MCP JSON rules without sending input to a server. Use synthetic examples, never real credentials. The public GitHub Pages deployment is pending activation.
+
 ## Install
 
 Requires Python 3.11 or newer. Install from GitHub (Git is required):
@@ -23,6 +27,7 @@ Or clone the repository and install locally with `python -m pip install .`. PyPI
 ~~~sh
 configward /path/to/project --json
 configward . --strict
+configward . --sarif > report.sarif
 ~~~
 
 Example output from a synthetic project with an empty instruction file:
@@ -32,16 +37,17 @@ ERROR EMPTY AGENTS.md:0: Configuration is empty.
 1 file(s) checked; 1 finding(s).
 ~~~
 
-## Supported checks (v0.1.0)
+## Supported checks (v0.2.0)
 
 | Files | Checks |
 | --- | --- |
 | AGENTS.md, CLAUDE.md, GEMINI.md | Empty files, selected possible credentials |
 | SKILL.md | Basic front matter and required fields |
-| .mcp.json, mcp.json, mcp_config.json, claude_desktop_config.json | JSON syntax and common MCP server mapping shapes |
+| .mcp.json, mcp.json, mcp_config.json, mcp-config.json, claude_desktop_config.json | JSON syntax, MCP server entries, argument and mapping shapes, transport ambiguity |
 | .codex/config.toml | TOML syntax and selected MCP settings |
+| .gemini/settings.json | Optional MCP server mapping |
 
-Findings include relative paths, rule IDs and severity. JSON is suitable for CI integrations. Exit code 0 means no errors; 1 means errors (or warnings in strict mode). Invalid directory arguments return 2. A clean run is not proof of security or compatibility.
+Findings include relative paths, rule IDs and severity. JSON and SARIF 2.1.0 are suitable for CI integrations. Exit code 0 means no errors; 1 means errors (or warnings in strict mode). Invalid directory arguments return 2. A clean run is not proof of security or compatibility.
 
 ## Design principles
 
@@ -56,11 +62,11 @@ This alpha is not a full security scanner, YAML parser or complete client-specif
 
 ## Development and roadmap
 
-Run `python -m unittest -v` to test the tool. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) before opening issues or pull requests.
+Run `python -m unittest -v` to test the Python CLI and `node --test tests/checker.test.cjs` to test the browser checker. See the [changelog](CHANGELOG.md) for release history. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) before opening issues or pull requests.
 
 - Versioned per-client schemas and richer skill validation.
 - Cross-client compatibility reports and safe migration suggestions.
-- SARIF output and additional synthetic fixtures.
+- Additional synthetic fixtures and a more complete schema validator.
 
 ## License
 
