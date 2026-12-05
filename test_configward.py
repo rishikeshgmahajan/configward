@@ -7,33 +7,33 @@ from configward import audit, main
 
 class ConfigWardTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+ self.temp = tempfile.TemporaryDirectory()
+ self.addCleanup(self.temp.cleanup)
+ self.root = Path(self.temp.name)
 
     def write(self, name, content):
-        path = self.root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+ path = self.root / name
+ path.parent.mkdir(parents=True, exist_ok=True)
+ path.write_text(content, encoding="utf-8")
 
     def test_valid(self):
-        self.write("AGENTS.md", "Run the tests.")
-        self.write("GEMINI.md", "Use synthetic fixtures.")
-        self.write("skills/demo/SKILL.md", "---\nname: demo\ndescription: A demo\n---\nInstructions")
-        self.write(".mcp.json", json.dumps({"mcpServers": {"demo": {"command": "demo"}}}))
-        self.write(".codex/config.toml", '[mcp_servers.demo]\nurl = "https://example.invalid"')
-        self.assertEqual(audit(self.root), (5, []))
+ self.write("AGENTS.md", "Run the tests.")
+ self.write("GEMINI.md", "Use synthetic fixtures.")
+ self.write("skills/demo/SKILL.md", "---\nname: demo\ndescription: A demo\n---\nInstructions")
+ self.write(".mcp.json", json.dumps({"mcpServers": {"demo": {"command": "demo"}}}))
+ self.write(".codex/config.toml", '[mcp_servers.demo]\nurl = "https://example.invalid"')
+ self.assertEqual(audit(self.root), (5, []))
 
     def test_bad_json(self):
-        self.write(".mcp.json", "{")
-        self.assertEqual(audit(self.root)[1][0].code, "SYNTAX")
+ self.write(".mcp.json", "{")
+ self.assertEqual(audit(self.root)[1][0].code, "SYNTAX")
 
     def test_bad_toml(self):
-        self.write(".codex/config.toml", "[")
-        self.assertEqual(audit(self.root)[1][0].code, "SYNTAX")
+ self.write(".codex/config.toml", "[")
+ self.assertEqual(audit(self.root)[1][0].code, "SYNTAX")
 
     def test_empty(self):
-        self.write("CLAUDE.md", "")
+ self.write("CLAUDE.md", "")
         self.assertEqual(audit(self.root)[1][0].code, "EMPTY")
 
     def test_missing_skill_field(self):
